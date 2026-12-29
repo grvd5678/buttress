@@ -880,4 +880,83 @@ class TestContractRegistry:
         ]
         assert len(set(all_seven)) == 7
 
+    def test_filter_ignored_edges_does_not_mark_out_of_scope_rules_as_matched(self) -> None:
+        """Issue #193: unrelated repo edges must not hide stale ignore_imports rules."""
+        from buttress.contracts.declarative import DeclarativeContract
+        from buttress.domain.graph import DependencyEdge
+        from buttress.domain.policy import ModulePolicy
+
+        unrelated_graph = DependencyGraph(
+            nodes={"a", "b", "x", "y"},
+            edges={"x": {"y": DependencyEdge("x", "y")}},
+        )
+
+        # ForbiddenContract with allow_indirect=False and allow_indirect=True must both report unmatched_ignore
+        for allow_indirect in (False, True):
+            res = ForbiddenContract(
+                name="f",
+                source_modules=["a"],
+                forbidden_modules=["b"],
+                allow_indirect=allow_indirect,
+                ignore_imports=["x -> y"],
+            ).evaluate(unrelated_graph)
+            assert [f.id for f in res.findings] == ["unmatched_ignore_x -> y"]
+
+        # DeclarativeContract (forbidden mode, allow_indirect=False), IndependenceContract,
+        # PublicInterfaceContract, and ModulePolicyContract must also report unmatched_ignore
+        decl_res = DeclarativeContract(
+            name="decl",
+            mode="forbidden",
+            source_modules=["a"],
+            forbidden_modules=["b"],
+            allow_indirect=False,
+            ignore_imports=["x -> y"],
+        ).evaluate(unrelated_graph)
+        assert [f.id for f in decl_res.findings] == ["unmatched_ignore_x -> y"]
+
+        ind_res = IndependenceContract(
+            name="ind",
+            modules=["a", "b"],
+            ignore_imports=["x -> y"],
+        ).evaluate(unrelated_graph)
+        assert [f.id for f in ind_res.findings] == ["unmatched_ignore_x -> y"]
+
+        pub_res = PublicInterfaceContract(
+            name="pub",
+            module_path="a",
+            public_interface=["api"],
+            ignore_imports=["x -> y"],
+        ).evaluate(unrelated_graph)
+        assert [f.id for f in pub_res.findings] == ["unmatched_ignore_x -> y"]
+
+        mp_res = ModulePolicyContract(
+            name="mp",
+            policies=[ModulePolicy(path="a", cannot_depend_on=("b",))],
+            ignore_imports=["x -> y"],
+        ).evaluate(unrelated_graph)
+        assert [f.id for f in mp_res.findings] == ["unmatched_ignore_x -> y"]
+
+    def test_forbidden_allow_indirect_false_still_honors_in_scope_intermediate_ignore(self) -> None:
+        """In-scope intermediate edges on a forbidden path remain ignored and matched."""
+        from buttress.domain.graph import DependencyEdge
+
+        chain_graph = DependencyGraph(
+            nodes={"a", "c", "b", "x", "y"},
+            edges={
+                "a": {"c": DependencyEdge("a", "c")},
+                "c": {"b": DependencyEdge("c", "b")},
+                "x": {"y": DependencyEdge("x", "y")},
+            },
+        )
+        res = ForbiddenContract(
+            name="f",
+            source_modules=["a"],
+            forbidden_modules=["b"],
+            allow_indirect=False,
+            ignore_imports=["a -> c"],
+        ).evaluate(chain_graph)
+        assert res.passed
+        assert res.findings == ()
+
+
 

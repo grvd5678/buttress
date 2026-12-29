@@ -88,7 +88,7 @@ class ModulePolicyContract(BaseContract):
         start_time = time.time()
         findings: list[Finding] = []
         ignore_rules = [IgnoreRule(rule) for rule in self.ignore_imports]
-        graph = filter_ignored_edges(graph, ignore_rules)
+        graph = filter_ignored_edges(graph, ignore_rules, edge_in_scope=self._is_edge_in_scope)
 
         self._evaluate_source_policies(graph, findings)
         self._evaluate_target_policies(graph, findings)
@@ -113,6 +113,24 @@ class ModulePolicyContract(BaseContract):
         """Return True if the most specific explicit policy for module_name marks it unchecked."""
         policy = self._find_matching_policy(module_name)
         return bool(policy and policy.is_unchecked)
+
+    def _is_edge_in_scope(self, src_node: str, tgt_node: str) -> bool:
+        """Return True if (src_node, tgt_node) is governed by any non-unchecked source or target policy."""
+        if src_node == tgt_node or self._is_node_unchecked(src_node):
+            return False
+        if any(
+            not p.is_unchecked
+            and p.matches_source(src_node)
+            and (p.path in ("*", "**") or not p.matches_source(tgt_node))
+            for p in self.policies
+        ):
+            return True
+        target_policy = self._find_matching_policy(tgt_node)
+        return bool(
+            target_policy
+            and not target_policy.is_unchecked
+            and (target_policy.path in ("*", "**") or not target_policy.matches_source(src_node))
+        )
 
     def _evaluate_source_policies(self, graph: DependencyGraph, findings: list[Finding]) -> None:
         """Evaluate source-side cannot_depend_on, deprecated_dependencies, and depends_on rules."""
