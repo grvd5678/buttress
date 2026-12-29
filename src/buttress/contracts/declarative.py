@@ -296,7 +296,7 @@ class DeclarativeContract(BaseContract):
             search_graph = filter_ignored_edges(
                 graph,
                 self.ignore_rules,
-                edge_in_scope=lambda src, tgt: src in from_sources and tgt in to_targets,
+                edge_in_scope=lambda src, tgt: src != tgt and src in from_sources and tgt in to_targets,
             )
 
         for src in sorted(sources):

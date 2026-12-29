@@ -958,5 +958,48 @@ class TestContractRegistry:
         assert res.passed
         assert res.findings == ()
 
+    def test_self_loop_does_not_mark_path_contract_ignore_as_matched(self) -> None:
+        """Self-loops cannot lie on simple paths and must not hide stale ignore_imports rules."""
+        from buttress.contracts.declarative import DeclarativeContract
+        from buttress.domain.graph import DependencyEdge
 
+        graph = DependencyGraph(
+            nodes={"a", "b"},
+            edges={
+                "a": {"a": DependencyEdge("a", "a"), "b": DependencyEdge("a", "b")},
+            },
+        )
+        forbidden_res = ForbiddenContract(
+            name="f",
+            source_modules=["a"],
+            forbidden_modules=["b"],
+            allow_indirect=False,
+            ignore_imports=["a -> a"],
+        ).evaluate(graph)
+        assert [f.id for f in forbidden_res.findings] == [
+            "forbidden_a_b",
+            "unmatched_ignore_a -> a",
+        ]
 
+        decl_res = DeclarativeContract(
+            name="decl",
+            mode="forbidden",
+            source_modules=["a"],
+            forbidden_modules=["b"],
+            allow_indirect=False,
+            ignore_imports=["a -> a"],
+        ).evaluate(graph)
+        assert [f.id for f in decl_res.findings] == [
+            "forbidden_a_b",
+            "unmatched_ignore_a -> a",
+        ]
+
+        ind_res = IndependenceContract(
+            name="ind",
+            modules=["a", "b"],
+            ignore_imports=["a -> a"],
+        ).evaluate(graph)
+        assert [f.id for f in ind_res.findings] == [
+            "independence_a_b",
+            "unmatched_ignore_a -> a",
+        ]

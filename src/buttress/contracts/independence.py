@@ -65,7 +65,7 @@ class IndependenceContract(BaseContract):
         search_graph = filter_ignored_edges(
             graph,
             self.ignore_rules,
-            edge_in_scope=lambda src, tgt: any(
+            edge_in_scope=lambda src, tgt: src != tgt and any(
                 i != j and src in from_groups[i] and tgt in to_groups[j]
                 for i in range(len(module_groups))
                 for j in range(len(module_groups))
